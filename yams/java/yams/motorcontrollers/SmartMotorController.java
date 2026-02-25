@@ -466,7 +466,6 @@ public abstract class SmartMotorController
       if (m_trapezoidProfile.isPresent() && m_config.getVelocityTrapezoidalProfileInUse())
       {
         setpoint = nextTrapState.get().position; // Poorly named, in a velocity control loop, this is the setpoint velocity.
-        var acceleration = nextTrapState.get().velocity; // Again poorly named, this is the setpoint acceleration.
       }
 
       double finalVelocity = velocity;
@@ -562,9 +561,38 @@ public abstract class SmartMotorController
 
     // Set the current states in the class.
     if (m_expoProfile.isPresent())
-    {m_expoState = Optional.of(nextExpoState.get());}
+    {
+      m_expoState = Optional.of(nextExpoState.get());
+      // Update setpointVelocity with the exponential profiled velocity for telemetry
+      // Exponential profiles are used for position control, so we always have a position
+      var profiledVelocity = nextExpoState.get().velocity;
+      if (m_config.getLinearClosedLoopControllerUse())
+      {
+        setpointVelocity = Optional.of(m_config.convertToMechanism(MetersPerSecond.of(profiledVelocity)));
+      } else
+      {
+        setpointVelocity = Optional.of(RotationsPerSecond.of(profiledVelocity));
+      }
+    }
     if (m_trapezoidProfile.isPresent())
-    {m_trapState = Optional.of(nextTrapState.get());}
+    {
+      m_trapState = Optional.of(nextTrapState.get());
+      // Update setpointVelocity with the trapezoidal profiled velocity for telemetry
+      var profiledVelocity = nextTrapState.get().velocity;
+      if (m_config.getVelocityTrapezoidalProfileInUse())
+      {
+        // For velocity profiles, the velocity is in the position field
+        profiledVelocity = nextTrapState.get().position;
+      }
+      // Always update setpointVelocity when we have a trapezoidal profile
+      if (m_config.getLinearClosedLoopControllerUse())
+      {
+        setpointVelocity = Optional.of(m_config.convertToMechanism(MetersPerSecond.of(profiledVelocity)));
+      } else
+      {
+        setpointVelocity = Optional.of(RotationsPerSecond.of(profiledVelocity));
+      }
+    }
 
     // Boundary check.
     if (mechUpperLimit.isPresent())
@@ -1220,6 +1248,45 @@ public abstract class SmartMotorController
   public Optional<AngularVelocity> getMechanismSetpointVelocity()
   {
     return setpointVelocity;
+  }
+
+  /**
+   * Get the Mechanism velocity setpoint for telemetry publishing.
+   *
+   * @return Mechanism velocity setpoint, falling back to a one-step trapezoid estimate when needed.
+   */
+  public Optional<AngularVelocity> getMechanismSetpointVelocityForTelemetry()
+  {
+    if (setpointVelocity.isPresent())
+    {
+      return setpointVelocity;
+    }
+    if (setpointPosition.isEmpty() || m_config.getTrapezoidProfile().isEmpty())
+    {
+      return Optional.empty();
+    }
+
+    double loopTime = m_config.getClosedLoopControlPeriod().orElse(Milliseconds.of(20)).in(Seconds);
+    TrapezoidProfile profile = new TrapezoidProfile(m_config.getTrapezoidProfile().orElseThrow());
+
+    if (m_config.getLinearClosedLoopControllerUse())
+    {
+      double position = getMeasurementPosition().in(Meters);
+      double velocity = getMeasurementVelocity().in(MetersPerSecond);
+      double setpoint = m_config.convertFromMechanism(setpointPosition.orElseThrow()).in(Meters);
+      var nextState = profile.calculate(loopTime,
+                                        new TrapezoidProfile.State(position, velocity),
+                                        new TrapezoidProfile.State(setpoint, 0));
+      return Optional.of(m_config.convertToMechanism(MetersPerSecond.of(nextState.velocity)));
+    }
+
+    double position = getMechanismPosition().in(Rotations);
+    double velocity = getMechanismVelocity().in(RotationsPerSecond);
+    double setpoint = setpointPosition.orElseThrow().in(Rotations);
+    var nextState = profile.calculate(loopTime,
+                                      new TrapezoidProfile.State(position, velocity),
+                                      new TrapezoidProfile.State(setpoint, 0));
+    return Optional.of(RotationsPerSecond.of(nextState.velocity));
   }
 
   /**

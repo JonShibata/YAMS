@@ -121,7 +121,7 @@ public class SmartMotorControllerTelemetry
         }
         case VelocityControl ->
         {
-          bt.set(smc.getMechanismSetpointVelocity().isPresent());
+          bt.set(smc.getMechanismSetpointVelocityForTelemetry().isPresent());
         }
         case ElevatorFeedForward ->
         {
@@ -159,11 +159,12 @@ public class SmartMotorControllerTelemetry
         }
         case SetpointVelocity ->
         {
-          smc.getMechanismSetpointVelocity().ifPresent(mechSetpoint ->
-                                                           dt.set(cfg.getLinearClosedLoopControllerUse() ?
-                                                                  cfg.convertFromMechanism(mechSetpoint)
-                                                                     .in(MetersPerSecond) :
-                                                                  mechSetpoint.in(RotationsPerSecond)));
+           smc.getMechanismSetpointVelocityForTelemetry().ifPresent(mechSetpoint ->
+                                                    dt.set(cfg.getLinearClosedLoopControllerUse() ?
+                                                        cfg.convertFromMechanism(mechSetpoint)
+                                                          .in(MetersPerSecond) :
+                                                        mechSetpoint.in(RotationsPerSecond)));
+          break;
         }
         case OutputVoltage ->
         {
