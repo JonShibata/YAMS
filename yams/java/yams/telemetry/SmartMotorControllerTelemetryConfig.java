@@ -193,7 +193,7 @@ public class SmartMotorControllerTelemetryConfig
       } else
       {
         doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration)
-                    .setDefaultValue(RotationsPerSecondPerSecond.of(e.maxAcceleration).in(RPM.per(Minute)));
+                    .setDefaultValue(RotationsPerSecondPerSecond.of(e.maxAcceleration).in(RPM.per(Second)));
         doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity)
                     .setDefaultValue(RotationsPerSecond.of(e.maxVelocity).in(RPM));
         doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity).enable();
