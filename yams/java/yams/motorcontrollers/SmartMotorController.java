@@ -139,6 +139,16 @@ public abstract class SmartMotorController
    * Running status of the closed loop controller.
    */
   private   boolean                                       m_closedLoopControllerRunning = false;
+  /**
+   * Latest profiled position setpoint written by the Notifier thread, readable by any thread.
+   * Null when no profile is active or no position setpoint has been set.
+   */
+  private final AtomicReference<Double>                   m_profilePositionSetpoint     = new AtomicReference<>(null);
+  /**
+   * Latest profiled velocity setpoint written by the Notifier thread, readable by any thread.
+   * Null when no profile is active or no position setpoint has been set.
+   */
+  private final AtomicReference<Double>                   m_profileVelocitySetpoint     = new AtomicReference<>(null);
 
   /**
    * Create a {@link SmartMotorController} wrapper from the provided motor controller object.
@@ -370,6 +380,8 @@ public abstract class SmartMotorController
                                                         m_expoState
                                                             .orElse(new ExponentialProfile.State(position, velocity)),
                                                         new ExponentialProfile.State(setpoint, 0)));
+        m_profilePositionSetpoint.set(nextExpoState.get().position);
+        m_profileVelocitySetpoint.set(nextExpoState.get().velocity);
       } else if (m_trapezoidProfile.isPresent())
       {
         nextTrapState.set(m_trapezoidProfile.get().calculate(loopTime,
@@ -377,6 +389,8 @@ public abstract class SmartMotorController
                                                                  .orElse(new TrapezoidProfile.State(position,
                                                                                                     velocity)),
                                                              new TrapezoidProfile.State(setpoint, 0)));
+        m_profilePositionSetpoint.set(nextTrapState.get().position);
+        m_profileVelocitySetpoint.set(nextTrapState.get().velocity);
       }
     } else if (setpointVelocity.isPresent())
     {
@@ -1220,6 +1234,38 @@ public abstract class SmartMotorController
   public Optional<AngularVelocity> getMechanismSetpointVelocity()
   {
     return setpointVelocity;
+  }
+
+  /**
+   * Get the current profiled position setpoint produced by the active motion profile.
+   * Units are Rotations (rotary) or Meters (linear), matching the profile state units.
+   * Returns empty if no position setpoint is active or no motion profile is configured.
+   * Thread-safe: value is written by the Notifier thread into an {@link AtomicReference}.
+   *
+   * @return {@link OptionalDouble} of the profiled position setpoint.
+   */
+  public OptionalDouble getProfilePositionSetpoint()
+  {
+    if (setpointPosition.isEmpty())
+    {return OptionalDouble.empty();}
+    Double pos = m_profilePositionSetpoint.get();
+    return pos != null ? OptionalDouble.of(pos) : OptionalDouble.empty();
+  }
+
+  /**
+   * Get the current profiled velocity setpoint produced by the active motion profile.
+   * Units are RotationsPerSecond (rotary) or MetersPerSecond (linear), matching the profile state units.
+   * Returns empty if no position setpoint is active or no motion profile is configured.
+   * Thread-safe: value is written by the Notifier thread into an {@link AtomicReference}.
+   *
+   * @return {@link OptionalDouble} of the profiled velocity setpoint.
+   */
+  public OptionalDouble getProfileVelocitySetpoint()
+  {
+    if (setpointPosition.isEmpty())
+    {return OptionalDouble.empty();}
+    Double vel = m_profileVelocitySetpoint.get();
+    return vel != null ? OptionalDouble.of(vel) : OptionalDouble.empty();
   }
 
   /**

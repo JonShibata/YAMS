@@ -83,6 +83,8 @@ public class SmartMotorControllerTelemetryConfig
       case LOW:
         doubleFields.get(DoubleTelemetryField.SetpointPosition).enable();
         doubleFields.get(DoubleTelemetryField.SetpointVelocity).enable();
+        doubleFields.get(DoubleTelemetryField.ProfileSetpointPosition).enable();
+        doubleFields.get(DoubleTelemetryField.ProfileSetpointVelocity).enable();
         doubleFields.get(DoubleTelemetryField.MeasurementPosition).enable();
         doubleFields.get(DoubleTelemetryField.MeasurementVelocity).enable();
         doubleFields.get(DoubleTelemetryField.MechanismPosition).enable();
@@ -140,6 +142,11 @@ public class SmartMotorControllerTelemetryConfig
     if (config.getSimpleFeedforward().isEmpty())
     {
       doubleFields.get(DoubleTelemetryField.kG).disable();
+    }
+    if (config.getTrapezoidProfile().isEmpty() && config.getExponentialProfile().isEmpty())
+    {
+      doubleFields.get(DoubleTelemetryField.ProfileSetpointPosition).disable();
+      doubleFields.get(DoubleTelemetryField.ProfileSetpointVelocity).disable();
     }
     if (config.getMechanismCircumference().isEmpty())
     {

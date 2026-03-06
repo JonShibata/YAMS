@@ -150,6 +150,14 @@ public class SmartMotorControllerTelemetry
       }
       switch (dt.getField())
       {
+        case ProfileSetpointPosition ->
+        {
+          smc.getProfilePositionSetpoint().ifPresent(dt::set);
+        }
+        case ProfileSetpointVelocity ->
+        {
+          smc.getProfileVelocitySetpoint().ifPresent(dt::set);
+        }
         case SetpointPosition ->
         {
           smc.getMechanismPositionSetpoint().ifPresent(mechSetpoint -> dt.set(
@@ -515,6 +523,16 @@ public class SmartMotorControllerTelemetry
      * kD
      */
     kD("closedloop/feedback/kD", 0, true, "none"),
+    /**
+     * Motion profile profiled position setpoint — the intermediate position the profile is currently targeting,
+     * not the final goal. Updated every control loop tick while a motion profile is active.
+     */
+    ProfileSetpointPosition("closedloop/motionprofile/setpoint/position", 0, false, "position"),
+    /**
+     * Motion profile profiled velocity setpoint — the velocity output from the profile at the current tick.
+     * Updated every control loop tick while a motion profile is active.
+     */
+    ProfileSetpointVelocity("closedloop/motionprofile/setpoint/velocity", 0, false, "velocity"),
     /**
      * Setpoint position
      */
