@@ -175,6 +175,14 @@ public class TalonFXSWrapper extends SmartMotorController
    */
   private final StatusSignal<Temperature>     m_deviceTemperature;
   /**
+   * MotionMagic profiled position reference (intermediate setpoint, not the final goal).
+   */
+  private final StatusSignal<Double>          m_closedLoopReference;
+  /**
+   * Derivative (velocity) of the MotionMagic profiled position reference.
+   */
+  private final StatusSignal<Double>          m_closedLoopReferenceSlope;
+  /**
    * {@link CANcoder} to use as external feedback sensor.
    */
   private       Optional<CANcoder>            m_cancoder          = Optional.empty();
@@ -228,6 +236,8 @@ public class TalonFXSWrapper extends SmartMotorController
     m_rotorPosition = m_talonfxs.getRotorPosition();
     m_rotorVelocity = m_talonfxs.getRotorVelocity();
     m_deviceTemperature = m_talonfxs.getDeviceTemp();
+    m_closedLoopReference = m_talonfxs.getClosedLoopReference();
+    m_closedLoopReferenceSlope = m_talonfxs.getClosedLoopReferenceSlope();
     m_closedLoopControllerThread = null;
     boolean found = false;
     for (int i = 0; i < 6; i++)
@@ -511,6 +521,28 @@ public class TalonFXSWrapper extends SmartMotorController
   }
 
   @Override
+  public OptionalDouble getProfilePositionSetpoint()
+  {
+    if (setpointPosition.isPresent() && m_lqr.isEmpty() &&
+        (m_expoProfile.isPresent() || m_trapezoidProfile.isPresent()))
+    {
+      return OptionalDouble.of(m_closedLoopReference.refresh().getValue());
+    }
+    return super.getProfilePositionSetpoint();
+  }
+
+  @Override
+  public OptionalDouble getProfileVelocitySetpoint()
+  {
+    if (setpointPosition.isPresent() && m_lqr.isEmpty() &&
+        (m_expoProfile.isPresent() || m_trapezoidProfile.isPresent()))
+    {
+      return OptionalDouble.of(m_closedLoopReferenceSlope.refresh().getValue());
+    }
+    return super.getProfileVelocitySetpoint();
+  }
+
+  @Override
   public void setVelocity(LinearVelocity velocity)
   {
     setVelocity(m_config.convertToMechanism(velocity));
@@ -569,6 +601,7 @@ public class TalonFXSWrapper extends SmartMotorController
     });
     m_config.getExponentialProfile().ifPresent(exp -> {
       m_expoProfile = Optional.of(new ExponentialProfile(exp));
+      m_currentExpoConstraints = Optional.of(exp);
       m_talonConfig.MotionMagic.MotionMagicExpo_kV = m_config.getLinearClosedLoopControllerUse() ?
                                                      m_config.convertToMechanism(Meters.of(-exp.A / exp.B))
                                                              .in(Rotations) :
@@ -1063,9 +1096,10 @@ public class TalonFXSWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(MetersPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(MetersPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     if (m_config.getVelocityTrapezoidalProfileInUse())
     {
@@ -1081,9 +1115,10 @@ public class TalonFXSWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxAcceleration.in(MetersPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(MetersPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     if (m_config.getVelocityTrapezoidalProfileInUse())
     {
@@ -1099,9 +1134,10 @@ public class TalonFXSWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(RotationsPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(RotationsPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     if (m_config.getVelocityTrapezoidalProfileInUse())
     {
@@ -1116,10 +1152,10 @@ public class TalonFXSWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(
-          new Constraints(m_config.getTrapezoidProfile()
-                                  .orElseThrow().maxVelocity,
-                          maxAcceleration.in(RotationsPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(RotationsPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_talonConfig.MotionMagic.withMotionMagicAcceleration(maxAcceleration);
     forceConfigApply();
@@ -1130,10 +1166,10 @@ public class TalonFXSWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(
-          new Constraints(m_config.getTrapezoidProfile()
-                                  .orElseThrow().maxVelocity,
-                          maxJerk.in(RotationsPerSecondPerSecond.per(Second)))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxJerk.in(RotationsPerSecondPerSecond.per(Second)));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_talonConfig.MotionMagic.MotionMagicJerk = maxJerk.in(RotationsPerSecondPerSecond.per(Second));
     forceConfigApply();
@@ -1142,9 +1178,9 @@ public class TalonFXSWrapper extends SmartMotorController
   @Override
   public void setExponentialProfile(OptionalDouble kV, OptionalDouble kA, Optional<Voltage> maxInput)
   {
-    if (m_expoProfile.isPresent() && m_config.getExponentialProfile().isPresent())
+    if (m_expoProfile.isPresent() && m_currentExpoConstraints.isPresent())
     {
-      var exp = m_config.getExponentialProfile().get();
+      var exp = m_currentExpoConstraints.get();
       var defaultkV = m_config.getLinearClosedLoopControllerUse() ?
                       m_config.convertToMechanism(Meters.of(-exp.A / exp.B))
                               .in(Rotations) :
@@ -1153,12 +1189,12 @@ public class TalonFXSWrapper extends SmartMotorController
                       m_config.convertToMechanism(Meters.of(1.0 / exp.B))
                               .in(Rotations) : (1.0 / exp.B);
       var defaultMaxInput = exp.maxInput;
-      m_expoProfile = Optional.of(new ExponentialProfile(ExponentialProfile.Constraints
-                                                             .fromCharacteristics(kV.orElse(defaultkV),
-                                                                                  kA.orElse(defaultkA),
-                                                                                  maxInput.orElse(Volts.of(
-                                                                                              defaultMaxInput))
-                                                                                          .in(Volts))));
+      var newConstraints = ExponentialProfile.Constraints
+                               .fromCharacteristics(maxInput.orElse(Volts.of(defaultMaxInput)).in(Volts),
+                                                    kV.orElse(defaultkV),
+                                                    kA.orElse(defaultkA));
+      m_expoProfile = Optional.of(new ExponentialProfile(newConstraints));
+      m_currentExpoConstraints = Optional.of(newConstraints);
 
       m_talonConfig.MotionMagic.MotionMagicExpo_kV = kV.orElse(defaultkV);
       m_talonConfig.MotionMagic.MotionMagicExpo_kA = kA.orElse(defaultkA);

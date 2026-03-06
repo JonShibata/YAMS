@@ -1633,7 +1633,12 @@ public class SmartMotorControllerConfig
   {
     var maxV = maxVolts.in(Volts);
     this.trapezoidProfile = Optional.empty();
-    this.exponentialProfile = Optional.of(ExponentialProfile.Constraints.fromStateSpace(
+    // Use fromCharacteristics so that kV = maxV/maxVelocity and kA = maxV/maxAcceleration are
+    // interpreted as feedforward constants (V·s/rot, V·s²/rot). fromStateSpace would store kV
+    // directly as -A (not kV/kA), causing the live max velocity to be maxVelocity*maxAcceleration/maxInput
+    // instead of maxVelocity, and would also cause the telemetry default kV to display as kV*kA
+    // rather than kV (confusing the user and breaking parameter-by-parameter live tuning).
+    this.exponentialProfile = Optional.of(ExponentialProfile.Constraints.fromCharacteristics(
         maxVolts.in(Volts),
         maxV / maxVelocity.in(RotationsPerSecond),
         maxV / maxAcceleration.in(RotationsPerSecondPerSecond)));
@@ -1852,6 +1857,18 @@ public class SmartMotorControllerConfig
     if (RobotBase.isSimulation() && sim_trapezoidProfile.isPresent())
     {return sim_trapezoidProfile;}
     return trapezoidProfile;
+  }
+
+  /**
+   * Update the live trapezoidal profile constraints without resetting other config state.
+   * Called by setMotionProfileMaxVelocity/Acceleration to keep the cached constraints in sync
+   * so that subsequent live-tuning calls read the latest value rather than the original config.
+   *
+   * @param c Updated {@link TrapezoidProfile.Constraints}.
+   */
+  public void updateTrapConstraints(TrapezoidProfile.Constraints c)
+  {
+    this.trapezoidProfile = Optional.of(c);
   }
 
   /**

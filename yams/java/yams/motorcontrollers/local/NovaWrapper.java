@@ -263,6 +263,7 @@ public class NovaWrapper extends SmartMotorController
     });
     m_config.getExponentialProfile().ifPresent(ep -> {
       m_expoProfile = Optional.of(new ExponentialProfile(ep));
+      m_currentExpoConstraints = Optional.of(ep);
     });
 
     config.getClosedLoopTolerance().ifPresent(tolerance -> {
@@ -612,9 +613,10 @@ public class NovaWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(MetersPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(MetersPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
   }
 
@@ -623,9 +625,10 @@ public class NovaWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxAcceleration.in(MetersPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(MetersPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
   }
 
@@ -634,9 +637,10 @@ public class NovaWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(RotationsPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(RotationsPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
   }
 
@@ -645,10 +649,10 @@ public class NovaWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxAcceleration.in(
-                                                                                RotationsPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(RotationsPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
   }
 
@@ -657,19 +661,19 @@ public class NovaWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxJerk.in(
-                                                                                RotationsPerSecondPerSecond.per(Second)))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxJerk.in(RotationsPerSecondPerSecond.per(Second)));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
   }
 
   @Override
   public void setExponentialProfile(OptionalDouble kV, OptionalDouble kA, Optional<Voltage> maxInput)
   {
-    if (m_expoProfile.isPresent() && m_config.getExponentialProfile().isPresent())
+    if (m_expoProfile.isPresent() && m_currentExpoConstraints.isPresent())
     {
-      var exp = m_config.getExponentialProfile().get();
+      var exp = m_currentExpoConstraints.get();
       var defaultkV = m_config.getLinearClosedLoopControllerUse() ?
                       m_config.convertToMechanism(Meters.of(-exp.A / exp.B))
                               .in(Rotations) :
@@ -678,12 +682,12 @@ public class NovaWrapper extends SmartMotorController
                       m_config.convertToMechanism(Meters.of(1.0 / exp.B))
                               .in(Rotations) : (1.0 / exp.B);
       var defaultMaxInput = exp.maxInput;
-      m_expoProfile = Optional.of(new ExponentialProfile(ExponentialProfile.Constraints
-                                                             .fromCharacteristics(kV.orElse(defaultkV),
-                                                                                  kA.orElse(defaultkA),
-                                                                                  maxInput.orElse(Volts.of(
-                                                                                              defaultMaxInput))
-                                                                                          .in(Volts))));
+      var newConstraints = ExponentialProfile.Constraints
+                               .fromCharacteristics(maxInput.orElse(Volts.of(defaultMaxInput)).in(Volts),
+                                                    kV.orElse(defaultkV),
+                                                    kA.orElse(defaultkA));
+      m_expoProfile = Optional.of(new ExponentialProfile(newConstraints));
+      m_currentExpoConstraints = Optional.of(newConstraints);
     }
   }
 

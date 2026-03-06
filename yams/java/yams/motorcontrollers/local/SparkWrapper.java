@@ -397,6 +397,7 @@ public class SparkWrapper extends SmartMotorController
     // Handle motion profile
     m_config.getExponentialProfile().ifPresent(expProfile -> {
       m_expoProfile = Optional.of(new ExponentialProfile(expProfile));
+      m_currentExpoConstraints = Optional.of(expProfile);
     });
     m_config.getTrapezoidProfile().ifPresent(trapProfile -> {
       m_trapezoidProfile = Optional.of(new TrapezoidProfile(trapProfile));
@@ -420,6 +421,7 @@ public class SparkWrapper extends SmartMotorController
     // Handle closed loop controller thread
     if (m_expoProfile.isPresent() || m_lqr.isPresent())
     {
+      m_profileTrackingOnly = false;
       iterateClosedLoopController();
 
       if (m_closedLoopControllerThread == null)
@@ -447,6 +449,32 @@ public class SparkWrapper extends SmartMotorController
         {
           throw new IllegalArgumentException("[Error] Closed loop control period is only supported in closed loop mode.");
         }
+      }
+    } else if (m_trapezoidProfile.isPresent())
+    {
+      // TrapezoidProfile without ExponentialProfile or LQR: MAXMotion handles motor output on the
+      // hardware. Run a mirrored software profile in tracking-only mode so that profiled setpoint
+      // telemetry (position + velocity) can be published to NetworkTables.
+      m_profileTrackingOnly = true;
+
+      if (m_closedLoopControllerThread == null)
+      {
+        m_closedLoopControllerThread = new Notifier(this::iterateClosedLoopController);
+      } else
+      {
+        stopClosedLoopController();
+        m_closedLoopControllerThread.stop();
+        m_closedLoopControllerThread.close();
+        m_closedLoopControllerThread = new Notifier(this::iterateClosedLoopController);
+      }
+
+      if (config.getTelemetryName().isPresent())
+      {
+        m_closedLoopControllerThread.setName(config.getTelemetryName().get() + "-ProfileTracking");
+      }
+      if (config.getMotorControllerMode() == ControlMode.CLOSED_LOOP)
+      {
+        startClosedLoopController();
       }
     }
 
@@ -856,9 +884,10 @@ public class SparkWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(MetersPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(MetersPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_sparkBaseConfig.closedLoop.maxMotion.cruiseVelocity(m_config.convertToMechanism(maxVelocity)
                                                                   .in(RotationsPerSecond));
@@ -870,9 +899,10 @@ public class SparkWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxAcceleration.in(MetersPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(MetersPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_sparkBaseConfig.closedLoop.maxMotion.maxAcceleration(m_config.convertToMechanism(maxAcceleration)
                                                                    .in(RotationsPerSecondPerSecond));
@@ -884,9 +914,10 @@ public class SparkWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(maxVelocity.in(RotationsPerSecond),
-                                                                            m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxAcceleration)));
+      var c = new Constraints(maxVelocity.in(RotationsPerSecond),
+                              m_config.getTrapezoidProfile().orElseThrow().maxAcceleration);
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_sparkBaseConfig.closedLoop.maxMotion.cruiseVelocity(maxVelocity.in(RotationsPerSecond));
     m_spark.configureAsync(m_sparkBaseConfig, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters);
@@ -897,10 +928,10 @@ public class SparkWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxAcceleration.in(
-                                                                                RotationsPerSecondPerSecond))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxAcceleration.in(RotationsPerSecondPerSecond));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_sparkBaseConfig.closedLoop.maxMotion.maxAcceleration(maxAcceleration.in(RotationsPerSecondPerSecond));
     m_spark.configureAsync(m_sparkBaseConfig, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters);
@@ -911,10 +942,10 @@ public class SparkWrapper extends SmartMotorController
   {
     if (m_trapezoidProfile.isPresent())
     {
-      m_trapezoidProfile = Optional.of(new TrapezoidProfile(new Constraints(m_config.getTrapezoidProfile()
-                                                                                    .orElseThrow().maxVelocity,
-                                                                            maxJerk.in(
-                                                                                RotationsPerSecondPerSecond.per(Second)))));
+      var c = new Constraints(m_config.getTrapezoidProfile().orElseThrow().maxVelocity,
+                              maxJerk.in(RotationsPerSecondPerSecond.per(Second)));
+      m_trapezoidProfile = Optional.of(new TrapezoidProfile(c));
+      m_config.updateTrapConstraints(c);
     }
     m_sparkBaseConfig.closedLoop.maxMotion.maxAcceleration(maxJerk.in(RotationsPerSecondPerSecond.per(Second)));
     m_spark.configureAsync(m_sparkBaseConfig, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters);
@@ -923,9 +954,11 @@ public class SparkWrapper extends SmartMotorController
   @Override
   public void setExponentialProfile(OptionalDouble kV, OptionalDouble kA, Optional<Voltage> maxInput)
   {
-    if (m_expoProfile.isPresent() && m_config.getExponentialProfile().isPresent())
+    if (m_expoProfile.isPresent() && m_currentExpoConstraints.isPresent())
     {
-      var exp = m_config.getExponentialProfile().get();
+      // Use m_currentExpoConstraints (not m_config) so that a prior live-tuning change to one
+      // parameter is not silently reset when a different parameter is subsequently updated.
+      var exp = m_currentExpoConstraints.get();
       var defaultkV = m_config.getLinearClosedLoopControllerUse() ?
                       m_config.convertToMechanism(Meters.of(-exp.A / exp.B))
                               .in(Rotations) :
@@ -934,12 +967,12 @@ public class SparkWrapper extends SmartMotorController
                       m_config.convertToMechanism(Meters.of(1.0 / exp.B))
                               .in(Rotations) : (1.0 / exp.B);
       var defaultMaxInput = exp.maxInput;
-      m_expoProfile = Optional.of(new ExponentialProfile(ExponentialProfile.Constraints
-                                                             .fromCharacteristics(kV.orElse(defaultkV),
-                                                                                  kA.orElse(defaultkA),
-                                                                                  maxInput.orElse(Volts.of(
-                                                                                              defaultMaxInput))
-                                                                                          .in(Volts))));
+      var newConstraints = ExponentialProfile.Constraints
+                               .fromCharacteristics(maxInput.orElse(Volts.of(defaultMaxInput)).in(Volts),
+                                                    kV.orElse(defaultkV),
+                                                    kA.orElse(defaultkA));
+      m_expoProfile = Optional.of(new ExponentialProfile(newConstraints));
+      m_currentExpoConstraints = Optional.of(newConstraints);
     }
   }
 

@@ -80,6 +80,12 @@ public abstract class SmartMotorController
    */
   protected Optional<ExponentialProfile>                  m_expoProfile                 = Optional.empty();
   /**
+   * Live exponential profile constraints, kept in sync with m_expoProfile so that live-tuning one
+   * parameter (e.g. kA) does not silently reset the other parameters to their original config
+   * values on the next single-parameter update.
+   */
+  protected Optional<ExponentialProfile.Constraints>      m_currentExpoConstraints      = Optional.empty();
+  /**
    * Exponential profile state for the closed loop controller.
    */
   protected Optional<ExponentialProfile.State>            m_expoState                   = Optional.empty();
@@ -139,6 +145,13 @@ public abstract class SmartMotorController
    * Running status of the closed loop controller.
    */
   private   boolean                                       m_closedLoopControllerRunning = false;
+  /**
+   * When true, the closed-loop controller Notifier only advances the motion profile state to update
+   * telemetry — it does not run PID, feedforward, or setVoltage. Used for hardware-profiled modes
+   * (e.g. SparkWrapper MAXMotion with TrapezoidProfile only) where the hardware handles motor output
+   * but YAMS needs a mirrored software profile to publish profiled setpoints to NetworkTables.
+   */
+  protected boolean                                       m_profileTrackingOnly         = false;
   /**
    * Latest profiled position setpoint written by the Notifier thread, readable by any thread.
    * Null when no profile is active or no position setpoint has been set.
@@ -415,6 +428,16 @@ public abstract class SmartMotorController
                                                              new TrapezoidProfile.State(setpoint, 0)));
         velocityTrapezoidalProfile.set(true);
       }
+    }
+
+    // In profile-tracking-only mode, persist profile state and exit without applying any motor output.
+    if (m_profileTrackingOnly)
+    {
+      if (m_expoProfile.isPresent())
+      {m_expoState = Optional.of(nextExpoState.get());}
+      if (m_trapezoidProfile.isPresent())
+      {m_trapState = Optional.of(nextTrapState.get());}
+      return;
     }
 
     // Get the PID output
