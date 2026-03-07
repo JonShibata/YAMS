@@ -178,8 +178,6 @@ public class SmartMotorControllerTelemetryConfig
     });
     config.getTrapezoidProfile().ifPresent(e -> {
       doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).disable();
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKA).disable();
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKV).disable();
 
       doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration).enable();
       if (config.getVelocityTrapezoidalProfileInUse())
@@ -208,21 +206,26 @@ public class SmartMotorControllerTelemetryConfig
       }
     });
     config.getExponentialProfile().ifPresent(e -> {
-      doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration).disable();
-      doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity).disable();
       doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxJerk).disable();
-
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKA).enable();
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKV).enable();
+      doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity).enable();
+      doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration).enable();
       doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).enable();
-      var defaultkV = config.getLinearClosedLoopControllerUse() ?
-                      config.convertToMechanism(Meters.of(-e.A / e.B)).in(Rotations) : (-e.A / e.B);
-      var defaultkA = config.getLinearClosedLoopControllerUse() ?
-                      config.convertToMechanism(Meters.of(1.0 / e.B)).in(Rotations) : (1.0 / e.B);
-      var defaultMaxInput = e.maxInput;
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKA).setDefaultValue(defaultkA);
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileKV).setDefaultValue(defaultkV);
-      doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).setDefaultValue(defaultMaxInput);
+      double kV = -e.A / e.B;
+      double kA = 1.0 / e.B;
+      if (config.getLinearClosedLoopControllerUse())
+      {
+        doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity)
+                    .setDefaultValue(config.convertFromMechanism(Rotations.of(e.maxInput / kV)).in(Meters));
+        doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration)
+                    .setDefaultValue(config.convertFromMechanism(Rotations.of(e.maxInput / kA)).in(Meters));
+      } else
+      {
+        doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity)
+                    .setDefaultValue(RotationsPerSecond.of(e.maxInput / kV).in(RPM));
+        doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration)
+                    .setDefaultValue(RotationsPerSecondPerSecond.of(e.maxInput / kA).in(RPM.per(Second)));
+      }
+      doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).setDefaultValue(e.maxInput);
     });
     config.getLQRClosedLoopController().ifPresent(e -> {
       doubleFields.get(DoubleTelemetryField.kP).disable();

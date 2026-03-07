@@ -9,6 +9,7 @@ import static edu.wpi.first.units.Units.MetersPerSecondPerSecond;
 import static edu.wpi.first.units.Units.RPM;
 import static edu.wpi.first.units.Units.Rotations;
 import static edu.wpi.first.units.Units.RotationsPerSecond;
+import static edu.wpi.first.units.Units.RotationsPerSecondPerSecond;
 import static edu.wpi.first.units.Units.Second;
 import static edu.wpi.first.units.Units.Seconds;
 import static edu.wpi.first.units.Units.Volts;
@@ -295,20 +296,32 @@ public class SmartMotorControllerTelemetry
           case MechanismLowerLimit -> smartMotorController.setMechanismLowerLimit(Degrees.of(dt.get()));
           case TrapezoidalProfileMaxAcceleration ->
           {
-            if (cfg.getLinearClosedLoopControllerUse())
+            if (cfg.getExponentialProfile().isPresent())
+            {
+              double maxInput = doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).get();
+              double kA = cfg.getLinearClosedLoopControllerUse()
+                          ? cfg.convertToMechanism(Meters.of(maxInput)).in(Rotations) / dt.get()
+                          : maxInput / RPM.per(Second).of(dt.get()).in(RotationsPerSecondPerSecond);
+              smartMotorController.setExponentialProfile(OptionalDouble.empty(), OptionalDouble.of(kA), Optional.empty());
+            } else if (cfg.getLinearClosedLoopControllerUse())
             {
               smartMotorController.setMotionProfileMaxAcceleration(MetersPerSecondPerSecond.of(dt.get()));
-
             } else
             {
-              smartMotorController.setMotionProfileMaxAcceleration(
-                  RPM.per(Second).of(dt.get()));
+              smartMotorController.setMotionProfileMaxAcceleration(RPM.per(Second).of(dt.get()));
             }
             break;
           }
           case TrapezoidalProfileMaxVelocity ->
           {
-            if (cfg.getLinearClosedLoopControllerUse())
+            if (cfg.getExponentialProfile().isPresent())
+            {
+              double maxInput = doubleFields.get(DoubleTelemetryField.ExponentialProfileMaxInput).get();
+              double kV = cfg.getLinearClosedLoopControllerUse()
+                          ? cfg.convertToMechanism(Meters.of(maxInput)).in(Rotations) / dt.get()
+                          : maxInput / RPM.of(dt.get()).in(RotationsPerSecond);
+              smartMotorController.setExponentialProfile(OptionalDouble.of(kV), OptionalDouble.empty(), Optional.empty());
+            } else if (cfg.getLinearClosedLoopControllerUse())
             {
               smartMotorController.setMotionProfileMaxVelocity(MetersPerSecond.of(dt.get()));
             } else
@@ -321,23 +334,27 @@ public class SmartMotorControllerTelemetry
           {
             smartMotorController.setMotionProfileMaxJerk(RPM.per(Second).per(Second).of(dt.get()));
           }
-          case ExponentialProfileKA ->
-          {
-            smartMotorController.setExponentialProfile(OptionalDouble.empty(),
-                                                       OptionalDouble.of(dt.get()),
-                                                       Optional.empty());
-          }
-          case ExponentialProfileKV ->
-          {
-            smartMotorController.setExponentialProfile(OptionalDouble.of(dt.get()),
-                                                       OptionalDouble.empty(),
-                                                       Optional.empty());
-          }
           case ExponentialProfileMaxInput ->
           {
-            smartMotorController.setExponentialProfile(OptionalDouble.empty(),
-                                                       OptionalDouble.empty(),
-                                                       Optional.of(Volts.of(dt.get())));
+            // Recompute kV and kA so that maxVelocity and maxAcceleration stay constant
+            // even when the user changes maxInput.
+            double newMaxInput = dt.get();
+            double kV;
+            double kA;
+            if (cfg.getLinearClosedLoopControllerUse())
+            {
+              double maxVelMps    = doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity).get();
+              double maxAccelMpss = doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration).get();
+              kV = cfg.convertToMechanism(Meters.of(newMaxInput)).in(Rotations) / maxVelMps;
+              kA = cfg.convertToMechanism(Meters.of(newMaxInput)).in(Rotations) / maxAccelMpss;
+            } else
+            {
+              double maxVelRps    = RPM.of(doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxVelocity).get()).in(RotationsPerSecond);
+              double maxAccelRpss = RPM.per(Second).of(doubleFields.get(DoubleTelemetryField.TrapezoidalProfileMaxAcceleration).get()).in(RotationsPerSecondPerSecond);
+              kV = newMaxInput / maxVelRps;
+              kA = newMaxInput / maxAccelRpss;
+            }
+            smartMotorController.setExponentialProfile(OptionalDouble.of(kV), OptionalDouble.of(kA), Optional.of(Volts.of(newMaxInput)));
           }
         }
       }
@@ -468,14 +485,6 @@ public class SmartMotorControllerTelemetry
    */
   public enum DoubleTelemetryField
   {
-    /**
-     * Exponential profile kV
-     */
-    ExponentialProfileKV("closedloop/motionprofile/kV", 0, true, "none"),
-    /**
-     * Exponential profile kA
-     */
-    ExponentialProfileKA("closedloop/motionprofile/kA", 0, true, "none"),
     /**
      * Exponential profile maxInput
      */
